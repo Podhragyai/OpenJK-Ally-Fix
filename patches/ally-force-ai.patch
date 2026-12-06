@@ -1,5 +1,5 @@
 diff --git a/code/game/AI_Jedi.cpp b/code/game/AI_Jedi.cpp
-index 1c508c5..e00cb10 100644
+index 1c508c5..39d2486 100644
 --- a/code/game/AI_Jedi.cpp
 +++ b/code/game/AI_Jedi.cpp
 @@ -96,6 +96,7 @@ extern qboolean G_ClearLineOfSight(const vec3_t point1, const vec3_t point2, int
@@ -10,7 +10,55 @@ index 1c508c5..e00cb10 100644
  extern int parryDebounce[];
  
  //Locals
-@@ -6911,6 +6912,16 @@ static void Jedi_Attack( void )
+@@ -1247,8 +1248,29 @@ static void Jedi_CheckDecreaseSaberAnimLevel( void )
+ 	}
+ }
+ 
++static const char *Jedi_BaseNPCType( gentity_t *self )
++{//"Ally_cultist_grip" behaves like the original "cultist_grip" in the name-based checks
++	const char *type = self->NPC_type;
++	if ( type
++		&& g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& !Q_stricmpn( type, "Ally_", 5 ) )
++	{
++		return type+5;
++	}
++	return type;
++}
++
+ static qboolean Jedi_DecideKick( void )
+ {
++	if ( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& NPC->client->playerTeam == TEAM_PLAYER
++		&& NPC->client->NPC_class == CLASS_REBORN
++		&& NPC->client->ps.weapon == WP_MELEE )
++	{//force-only allies never kick
++		return qfalse;
++	}
+ 	if ( PM_InKnockDown( &NPC->client->ps ) )
+ 	{
+ 		return qfalse;
+@@ -1859,7 +1881,7 @@ static void Jedi_CombatDistance( int enemy_dist )
+ 							}
+ 						}
+ 						else if ( WP_ForcePowerUsable( NPC, FP_LIGHTNING, 0 )
+-							&& (((NPCInfo->scriptFlags&SCF_DONT_FIRE)&&Q_stricmp("cultist_lightning",NPC->NPC_type)) || Q_irand( 0, 1 )) )
++							&& (((NPCInfo->scriptFlags&SCF_DONT_FIRE)&&Q_stricmp("cultist_lightning",Jedi_BaseNPCType(NPC))) || Q_irand( 0, 1 )) )
+ 						{
+ 							ForceLightning( NPC );
+ 							if ( NPC->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_1 )
+@@ -1872,7 +1894,7 @@ static void Jedi_CombatDistance( int enemy_dist )
+ 						else if ( NPC->health < NPC->max_health * 0.75f
+ 							&& Q_irand( FORCE_LEVEL_0, NPC->client->ps.forcePowerLevel[FP_DRAIN] ) > FORCE_LEVEL_1
+ 							&& WP_ForcePowerUsable( NPC, FP_DRAIN, 0 )
+-							&& (((NPCInfo->scriptFlags&SCF_DONT_FIRE)&&Q_stricmp("cultist_drain",NPC->NPC_type)) || Q_irand( 0, 1 )) )
++							&& (((NPCInfo->scriptFlags&SCF_DONT_FIRE)&&Q_stricmp("cultist_drain",Jedi_BaseNPCType(NPC))) || Q_irand( 0, 1 )) )
+ 						{
+ 							ForceDrain2( NPC );
+ 							NPC->client->ps.weaponTime = Q_irand( 1000, 3000+(g_spskill->integer*500) );
+@@ -6911,6 +6933,16 @@ static void Jedi_Attack( void )
  		ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCE_FOCUS);
  	}
  
@@ -27,7 +75,7 @@ index 1c508c5..e00cb10 100644
  	if ( (NPCInfo->scriptFlags&SCF_NO_ACROBATICS) )
  	{
  		ucmd.upmove = 0;
-@@ -7610,6 +7621,17 @@ void NPC_BSJedi_Default( void )
+@@ -7610,6 +7642,17 @@ void NPC_BSJedi_Default( void )
  
  	if( !NPC->enemy )
  	{//don't have an enemy, look for one
@@ -136,6 +184,44 @@ index fc60f59..62789ed 100644
  	if ( self->NPC
  		&& self->client->leader == player
  		&& self->enemy
+diff --git a/code/game/NPC_spawn.cpp b/code/game/NPC_spawn.cpp
+index 7e3f820..9f9bfbd 100644
+--- a/code/game/NPC_spawn.cpp
++++ b/code/game/NPC_spawn.cpp
+@@ -345,12 +345,27 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
+ 		ent->NPC->scriptFlags |= SCF_NO_FORCE;//force powers don't work on him
+ 		ent->NPC->aiFlags |= NPCAI_BOSS_CHARACTER;
+ 	}
+-	if ( !Q_stricmp( "emperor", ent->NPC_type )
+-		|| !Q_stricmp( "cultist_grip", ent->NPC_type )
+-		|| !Q_stricmp( "cultist_drain", ent->NPC_type )
+-		|| !Q_stricmp( "cultist_lightning", ent->NPC_type ))
+-	{//FIXME: extern this into NPC.cfg?
+-		ent->NPC->scriptFlags |= SCF_DONT_FIRE;//so he uses only force powers
++	{
++		//The original game hardcodes SCF_DONT_FIRE by NPC name; "Ally_" copies must get the same treatment
++		const char *baseType = ent->NPC_type;
++		extern cvar_t *g_allyJediFullAI;
++		const qboolean allyFix = (qboolean)( g_allyJediFullAI && g_allyJediFullAI->integer );
++		if ( allyFix && !Q_stricmpn( baseType, "Ally_", 5 ) )
++		{
++			baseType += 5;
++		}
++		if ( !Q_stricmp( "emperor", baseType )
++			|| !Q_stricmp( "cultist_grip", baseType )
++			|| !Q_stricmp( "cultist_drain", baseType )
++			|| !Q_stricmp( "cultist_lightning", baseType )
++			|| ( allyFix
++				&& ent->client->playerTeam == TEAM_PLAYER
++				&& ent->client->NPC_class == CLASS_REBORN
++				&& ent->client->ps.weapon == WP_MELEE
++				&& Q_stricmp( "cultist_destroyer", baseType ) ) )
++		{//FIXME: extern this into NPC.cfg?
++			ent->NPC->scriptFlags |= SCF_DONT_FIRE;//so he uses only force powers
++		}
+ 	}
+ 	if (!Q_stricmp( "Rax", ent->NPC_type ) )
+ 	{
 diff --git a/code/game/g_main.cpp b/code/game/g_main.cpp
 index a349d4f..08220a2 100644
 --- a/code/game/g_main.cpp
