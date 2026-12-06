@@ -1,8 +1,33 @@
 diff --git a/code/game/AI_Jedi.cpp b/code/game/AI_Jedi.cpp
-index 1c508c5..fbea3c2 100644
+index 1c508c5..e00cb10 100644
 --- a/code/game/AI_Jedi.cpp
 +++ b/code/game/AI_Jedi.cpp
-@@ -7610,6 +7610,17 @@ void NPC_BSJedi_Default( void )
+@@ -96,6 +96,7 @@ extern qboolean G_ClearLineOfSight(const vec3_t point1, const vec3_t point2, int
+ extern cvar_t	*g_saberRealisticCombat;
+ extern cvar_t	*d_slowmodeath;
+ extern cvar_t	*g_saberNewControlScheme;
++extern cvar_t	*g_allyJediFullAI;
+ extern int parryDebounce[];
+ 
+ //Locals
+@@ -6911,6 +6912,16 @@ static void Jedi_Attack( void )
+ 		ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCE_FOCUS);
+ 	}
+ 
++	if ( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& NPC->client->playerTeam == TEAM_PLAYER
++		&& NPC->client->NPC_class == CLASS_REBORN
++		&& NPC->s.weapon == WP_MELEE
++		&& !Jedi_CultistDestroyer( NPC ) )
++	{//force-only allies (cultists) never throw punches/kicks, they only use Force powers - same as their enemy counterparts
++		ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCE_FOCUS);
++	}
++
+ 	if ( (NPCInfo->scriptFlags&SCF_NO_ACROBATICS) )
+ 	{
+ 		ucmd.upmove = 0;
+@@ -7610,6 +7621,17 @@ void NPC_BSJedi_Default( void )
  
  	if( !NPC->enemy )
  	{//don't have an enemy, look for one
