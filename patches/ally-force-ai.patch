@@ -45,6 +45,36 @@ index 1c508c5..e00cb10 100644
  		if ( NPC->client->NPC_class == CLASS_BOBAFETT
  			|| (NPC->client->NPC_class == CLASS_REBORN && NPC->s.weapon != WP_SABER)
  			|| NPC->client->NPC_class == CLASS_ROCKETTROOPER )
+diff --git a/code/game/NPC.cpp b/code/game/NPC.cpp
+index d1c794e..e8cd26d 100644
+--- a/code/game/NPC.cpp
++++ b/code/game/NPC.cpp
+@@ -1214,6 +1214,7 @@ void NPC_AvoidWallsAndCliffs (void)
+ */
+ }
+ 
++extern cvar_t	*g_allyJediFullAI;
+ void NPC_CheckAttackScript(void)
+ {
+ 	if(!(ucmd.buttons & BUTTON_ATTACK))
+@@ -2270,6 +2271,17 @@ void NPC_ExecuteBState ( gentity_t *self)//, int msec )
+ 	NPC_CheckAttackHold();
+ 	NPC_ApplyScriptFlags();
+ 
++	if ( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& NPC->client->playerTeam == TEAM_PLAYER
++		&& NPC->client->NPC_class == CLASS_REBORN
++		&& NPC->client->ps.weapon == WP_MELEE
++		&& !Jedi_CultistDestroyer( NPC ) )
++	{//force-only allies (cultists) never punch/kick, whatever code path set the attack buttons - they only use Force powers
++		ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCE_FOCUS);
++		NPCInfo->attackHoldTime = 0;
++	}
++
+ 	//cliff and wall avoidance
+ 	NPC_AvoidWallsAndCliffs();
+ 
 diff --git a/code/game/NPC_behavior.cpp b/code/game/NPC_behavior.cpp
 index b28e9b0..330e538 100644
 --- a/code/game/NPC_behavior.cpp
