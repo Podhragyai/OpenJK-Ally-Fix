@@ -1,5 +1,5 @@
 diff --git a/code/game/AI_Jedi.cpp b/code/game/AI_Jedi.cpp
-index 1c508c5..d5077aa 100644
+index 1c508c5..3a4468f 100644
 --- a/code/game/AI_Jedi.cpp
 +++ b/code/game/AI_Jedi.cpp
 @@ -96,6 +96,7 @@ extern qboolean G_ClearLineOfSight(const vec3_t point1, const vec3_t point2, int
@@ -10,7 +10,7 @@ index 1c508c5..d5077aa 100644
  extern int parryDebounce[];
  
  //Locals
-@@ -1247,8 +1248,37 @@ static void Jedi_CheckDecreaseSaberAnimLevel( void )
+@@ -1247,8 +1248,46 @@ static void Jedi_CheckDecreaseSaberAnimLevel( void )
  	}
  }
  
@@ -35,6 +35,15 @@ index 1c508c5..d5077aa 100644
 +		&& !Q_stricmp( "cultist_drain", Jedi_BaseNPCType( NPC ) ) );
 +}
 +
++static qboolean Jedi_IsPushPullAlly( void )
++{//"Ally_cultist_white": uses only Force push and pull, constantly
++	return (qboolean)( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& NPC->client->playerTeam == TEAM_PLAYER
++		&& NPC->NPC_type
++		&& !Q_stricmp( "Ally_cultist_white", NPC->NPC_type ) );
++}
++
  static qboolean Jedi_DecideKick( void )
  {
 +	if ( g_allyJediFullAI
@@ -48,10 +57,14 @@ index 1c508c5..d5077aa 100644
  	if ( PM_InKnockDown( &NPC->client->ps ) )
  	{
  		return qfalse;
-@@ -1827,6 +1857,10 @@ static void Jedi_CombatDistance( int enemy_dist )
+@@ -1827,6 +1866,14 @@ static void Jedi_CombatDistance( int enemy_dist )
  				{
  					chanceScale = 5;
  				}
++				if ( Jedi_IsPushPullAlly() )
++				{//constantly throw enemies around
++					chanceScale = 1;
++				}
 +				if ( Jedi_IsDrainAlly() && (chanceScale == 0 || chanceScale > 2) )
 +				{//try force attacks more often
 +					chanceScale = 2;
@@ -59,7 +72,31 @@ index 1c508c5..d5077aa 100644
  				if ( chanceScale
  					&& (enemy_dist > Q_irand( 100, 200 ) || (NPCInfo->scriptFlags&SCF_DONT_FIRE) || (!Q_stricmp("Yoda",NPC->NPC_type)&&!Q_irand(0,3)) )
  					&& enemy_dist < 500
-@@ -1859,7 +1893,7 @@ static void Jedi_CombatDistance( int enemy_dist )
+@@ -1846,7 +1893,22 @@ static void Jedi_CombatDistance( int enemy_dist )
+ 						)
+ 						&& (!Q_irand( 0, 1 ) || NPC->s.weapon != WP_SABER) )
+ 					{
+-						if ( WP_ForcePowerUsable( NPC, FP_PULL, 0 ) && !Q_irand( 0, 2 ) )
++						if ( Jedi_IsPushPullAlly()
++							&& (WP_ForcePowerUsable( NPC, FP_PUSH, 0 ) || WP_ForcePowerUsable( NPC, FP_PULL, 0 )) )
++						{//push or pull, 50/50 (pull the distant ones in, push the close ones away)
++							qboolean doPull = (qboolean)( enemy_dist > 160 ? Q_irand( 0, 2 ) : !Q_irand( 0, 3 ) );
++							if ( doPull && !WP_ForcePowerUsable( NPC, FP_PULL, 0 ) )
++							{
++								doPull = qfalse;
++							}
++							else if ( !doPull && !WP_ForcePowerUsable( NPC, FP_PUSH, 0 ) )
++							{
++								doPull = qtrue;
++							}
++							ForceThrow( NPC, doPull );
++							TIMER_Set( NPC, "attackDelay", Q_irand( 300, 700 ) );
++						}
++						else if ( WP_ForcePowerUsable( NPC, FP_PULL, 0 ) && !Q_irand( 0, 2 ) )
+ 						{
+ 							//force pull the guy to me!
+ 							//FIXME: check forcePushRadius[NPC->client->ps.forcePowerLevel[FP_PUSH]]
+@@ -1859,7 +1921,7 @@ static void Jedi_CombatDistance( int enemy_dist )
  							}
  						}
  						else if ( WP_ForcePowerUsable( NPC, FP_LIGHTNING, 0 )
@@ -68,7 +105,7 @@ index 1c508c5..d5077aa 100644
  						{
  							ForceLightning( NPC );
  							if ( NPC->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_1 )
-@@ -1869,10 +1903,11 @@ static void Jedi_CombatDistance( int enemy_dist )
+@@ -1869,10 +1931,11 @@ static void Jedi_CombatDistance( int enemy_dist )
  							}
  							TIMER_Set( NPC, "attackDelay", NPC->client->ps.weaponTime );
  						}
@@ -83,7 +120,7 @@ index 1c508c5..d5077aa 100644
  						{
  							ForceDrain2( NPC );
  							NPC->client->ps.weaponTime = Q_irand( 1000, 3000+(g_spskill->integer*500) );
-@@ -6911,6 +6946,16 @@ static void Jedi_Attack( void )
+@@ -6911,6 +6974,16 @@ static void Jedi_Attack( void )
  		ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCE_FOCUS);
  	}
  
@@ -100,7 +137,7 @@ index 1c508c5..d5077aa 100644
  	if ( (NPCInfo->scriptFlags&SCF_NO_ACROBATICS) )
  	{
  		ucmd.upmove = 0;
-@@ -7610,6 +7655,17 @@ void NPC_BSJedi_Default( void )
+@@ -7610,6 +7683,17 @@ void NPC_BSJedi_Default( void )
  
  	if( !NPC->enemy )
  	{//don't have an enemy, look for one
@@ -267,3 +304,49 @@ index a349d4f..08220a2 100644
  	g_debugSaberLock = gi.cvar( "g_debugSaberLock", "0", CVAR_CHEAT );//just for debugging/development, makes saberlocks happen all the time
  	g_saberLockRandomNess = gi.cvar( "g_saberLockRandomNess", "2", CVAR_ARCHIVE );//just for debugging/development, controls frequency of saberlocks
  	g_debugMelee = gi.cvar( "g_debugMelee", "0", CVAR_CHEAT );//just for debugging/development, test kicks and grabs
+diff --git a/code/game/wp_saber.cpp b/code/game/wp_saber.cpp
+index ae6985d..f129e6e 100644
+--- a/code/game/wp_saber.cpp
++++ b/code/game/wp_saber.cpp
+@@ -8942,6 +8942,19 @@ static qboolean ShouldPlayerResistForceThrow( gentity_t *player, gentity_t *atta
+ 	return qfalse;
+ }
+ 
++extern cvar_t	*g_allyJediFullAI;
++static qboolean WP_IsForceMasterAlly( gentity_t *self )
++{//custom mod ally "Ally_cultist_white": push/pull specialist with greatly boosted range and power
++	return (qboolean)( self
++		&& self->client
++		&& self->NPC
++		&& self->NPC_type
++		&& g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& self->client->playerTeam == TEAM_PLAYER
++		&& !Q_stricmp( "Ally_cultist_white", self->NPC_type ) );
++}
++
+ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
+ {//FIXME: pass in a target ent so we (an NPC) can push/pull just one targeted ent.
+ 	//shove things in front of you away
+@@ -9018,6 +9031,10 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
+ 	{//no ability to do this yet
+ 		return;
+ 	}
++	if ( WP_IsForceMasterAlly( self ) )
++	{
++		radius *= 2;
++	}
+ 
+ 	if ( pull )
+ 	{
+@@ -9518,6 +9535,10 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
+ 						}
+ 					}
+ 
++					if ( WP_IsForceMasterAlly( self ) )
++					{//brutal push, strong pull
++						knockback *= (pull?2.5f:4.0f);
++					}
+ 					if ( modPowerLevel != -1 )
+ 					{
+ 						if ( !modPowerLevel )
