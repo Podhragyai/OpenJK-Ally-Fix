@@ -1,0 +1,269 @@
+diff --git a/code/game/AI_Jedi.cpp b/code/game/AI_Jedi.cpp
+index 1c508c5..d5077aa 100644
+--- a/code/game/AI_Jedi.cpp
++++ b/code/game/AI_Jedi.cpp
+@@ -96,6 +96,7 @@ extern qboolean G_ClearLineOfSight(const vec3_t point1, const vec3_t point2, int
+ extern cvar_t	*g_saberRealisticCombat;
+ extern cvar_t	*d_slowmodeath;
+ extern cvar_t	*g_saberNewControlScheme;
++extern cvar_t	*g_allyJediFullAI;
+ extern int parryDebounce[];
+ 
+ //Locals
+@@ -1247,8 +1248,37 @@ static void Jedi_CheckDecreaseSaberAnimLevel( void )
+ 	}
+ }
+ 
++static const char *Jedi_BaseNPCType( gentity_t *self )
++{//"Ally_cultist_grip" behaves like the original "cultist_grip" in the name-based checks
++	const char *type = self->NPC_type;
++	if ( type
++		&& g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& !Q_stricmpn( type, "Ally_", 5 ) )
++	{
++		return type+5;
++	}
++	return type;
++}
++
++static qboolean Jedi_IsDrainAlly( void )
++{//allied cultist_drain: drains much more eagerly than the original (which waits until it has lost 25% health)
++	return (qboolean)( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& NPC->client->playerTeam == TEAM_PLAYER
++		&& !Q_stricmp( "cultist_drain", Jedi_BaseNPCType( NPC ) ) );
++}
++
+ static qboolean Jedi_DecideKick( void )
+ {
++	if ( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& NPC->client->playerTeam == TEAM_PLAYER
++		&& NPC->client->NPC_class == CLASS_REBORN
++		&& NPC->client->ps.weapon == WP_MELEE )
++	{//force-only allies never kick
++		return qfalse;
++	}
+ 	if ( PM_InKnockDown( &NPC->client->ps ) )
+ 	{
+ 		return qfalse;
+@@ -1827,6 +1857,10 @@ static void Jedi_CombatDistance( int enemy_dist )
+ 				{
+ 					chanceScale = 5;
+ 				}
++				if ( Jedi_IsDrainAlly() && (chanceScale == 0 || chanceScale > 2) )
++				{//try force attacks more often
++					chanceScale = 2;
++				}
+ 				if ( chanceScale
+ 					&& (enemy_dist > Q_irand( 100, 200 ) || (NPCInfo->scriptFlags&SCF_DONT_FIRE) || (!Q_stricmp("Yoda",NPC->NPC_type)&&!Q_irand(0,3)) )
+ 					&& enemy_dist < 500
+@@ -1859,7 +1893,7 @@ static void Jedi_CombatDistance( int enemy_dist )
+ 							}
+ 						}
+ 						else if ( WP_ForcePowerUsable( NPC, FP_LIGHTNING, 0 )
+-							&& (((NPCInfo->scriptFlags&SCF_DONT_FIRE)&&Q_stricmp("cultist_lightning",NPC->NPC_type)) || Q_irand( 0, 1 )) )
++							&& (((NPCInfo->scriptFlags&SCF_DONT_FIRE)&&Q_stricmp("cultist_lightning",Jedi_BaseNPCType(NPC))) || Q_irand( 0, 1 )) )
+ 						{
+ 							ForceLightning( NPC );
+ 							if ( NPC->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_1 )
+@@ -1869,10 +1903,11 @@ static void Jedi_CombatDistance( int enemy_dist )
+ 							}
+ 							TIMER_Set( NPC, "attackDelay", NPC->client->ps.weaponTime );
+ 						}
+-						else if ( NPC->health < NPC->max_health * 0.75f
+-							&& Q_irand( FORCE_LEVEL_0, NPC->client->ps.forcePowerLevel[FP_DRAIN] ) > FORCE_LEVEL_1
++						else if ( ( Jedi_IsDrainAlly()
++								|| ( NPC->health < NPC->max_health * 0.75f
++									&& Q_irand( FORCE_LEVEL_0, NPC->client->ps.forcePowerLevel[FP_DRAIN] ) > FORCE_LEVEL_1 ) )
+ 							&& WP_ForcePowerUsable( NPC, FP_DRAIN, 0 )
+-							&& (((NPCInfo->scriptFlags&SCF_DONT_FIRE)&&Q_stricmp("cultist_drain",NPC->NPC_type)) || Q_irand( 0, 1 )) )
++							&& (((NPCInfo->scriptFlags&SCF_DONT_FIRE)&&Q_stricmp("cultist_drain",Jedi_BaseNPCType(NPC))) || Q_irand( 0, 1 )) )
+ 						{
+ 							ForceDrain2( NPC );
+ 							NPC->client->ps.weaponTime = Q_irand( 1000, 3000+(g_spskill->integer*500) );
+@@ -6911,6 +6946,16 @@ static void Jedi_Attack( void )
+ 		ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCE_FOCUS);
+ 	}
+ 
++	if ( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& NPC->client->playerTeam == TEAM_PLAYER
++		&& NPC->client->NPC_class == CLASS_REBORN
++		&& NPC->s.weapon == WP_MELEE
++		&& !Jedi_CultistDestroyer( NPC ) )
++	{//force-only allies (cultists) never throw punches/kicks, they only use Force powers - same as their enemy counterparts
++		ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCE_FOCUS);
++	}
++
+ 	if ( (NPCInfo->scriptFlags&SCF_NO_ACROBATICS) )
+ 	{
+ 		ucmd.upmove = 0;
+@@ -7610,6 +7655,17 @@ void NPC_BSJedi_Default( void )
+ 
+ 	if( !NPC->enemy )
+ 	{//don't have an enemy, look for one
++		if ( NPCInfo->tempBehavior == BS_HUNT_AND_KILL
++			&& NPC->client->playerTeam == TEAM_PLAYER
++			&& NPC->client->leader
++			&& NPC->client->NPC_class == CLASS_REBORN
++			&& NPC->s.weapon != WP_SABER )
++		{//force-only ally was sent here by NPC_BSFollowLeader_AttackEnemy; enemy is gone, go back to following the leader
++			//(sabers do this in Jedi_Attack, but we don't get there for the NPC_BSST_Patrol classes)
++			NPCInfo->tempBehavior = BS_DEFAULT;
++			NPC_UpdateAngles( qtrue, qtrue );
++			return;
++		}
+ 		if ( NPC->client->NPC_class == CLASS_BOBAFETT
+ 			|| (NPC->client->NPC_class == CLASS_REBORN && NPC->s.weapon != WP_SABER)
+ 			|| NPC->client->NPC_class == CLASS_ROCKETTROOPER )
+diff --git a/code/game/NPC.cpp b/code/game/NPC.cpp
+index d1c794e..e8cd26d 100644
+--- a/code/game/NPC.cpp
++++ b/code/game/NPC.cpp
+@@ -1214,6 +1214,7 @@ void NPC_AvoidWallsAndCliffs (void)
+ */
+ }
+ 
++extern cvar_t	*g_allyJediFullAI;
+ void NPC_CheckAttackScript(void)
+ {
+ 	if(!(ucmd.buttons & BUTTON_ATTACK))
+@@ -2270,6 +2271,17 @@ void NPC_ExecuteBState ( gentity_t *self)//, int msec )
+ 	NPC_CheckAttackHold();
+ 	NPC_ApplyScriptFlags();
+ 
++	if ( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& NPC->client->playerTeam == TEAM_PLAYER
++		&& NPC->client->NPC_class == CLASS_REBORN
++		&& NPC->client->ps.weapon == WP_MELEE
++		&& !Jedi_CultistDestroyer( NPC ) )
++	{//force-only allies (cultists) never punch/kick, whatever code path set the attack buttons - they only use Force powers
++		ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCE_FOCUS);
++		NPCInfo->attackHoldTime = 0;
++	}
++
+ 	//cliff and wall avoidance
+ 	NPC_AvoidWallsAndCliffs();
+ 
+diff --git a/code/game/NPC_behavior.cpp b/code/game/NPC_behavior.cpp
+index b28e9b0..330e538 100644
+--- a/code/game/NPC_behavior.cpp
++++ b/code/game/NPC_behavior.cpp
+@@ -657,9 +657,30 @@ void NPC_BSFollowLeader_UpdateEnemy(void)
+ }
+ 
+ 
++extern cvar_t	*g_allyJediFullAI;
++static bool NPC_BSFollowLeader_UsesJediCombatAI(void)
++{
++	if ( NPC->client->ps.weapon == WP_SABER )
++	{//lightsaber user
++		return true;
++	}
++	//Force-only reborn/cultists (CLASS_REBORN + WP_MELEE) are dispatched to NPC_BehaviorSet_Jedi in
++	//NPC_RunBehavior, but without this they fell into the generic "shoot your weapon" code below,
++	//which for WP_MELEE just means punching and never reaches Jedi_Attack/Jedi_Combat (Force powers).
++	if ( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& NPC->client->playerTeam == TEAM_PLAYER
++		&& NPC->client->NPC_class == CLASS_REBORN
++		&& NPC->client->ps.weapon == WP_MELEE )
++	{
++		return true;
++	}
++	return false;
++}
++
+ bool NPC_BSFollowLeader_AttackEnemy(void)
+ {
+-	if ( NPC->client->ps.weapon == WP_SABER )//|| NPCInfo->confusionTime>level.time )
++	if ( NPC_BSFollowLeader_UsesJediCombatAI() )//|| NPCInfo->confusionTime>level.time )
+ 	{//lightsaber user or charmed enemy
+ 		if ( NPCInfo->tempBehavior != BS_FOLLOW_LEADER )
+ 		{//not already in a temp bState
+diff --git a/code/game/NPC_combat.cpp b/code/game/NPC_combat.cpp
+index fc60f59..62789ed 100644
+--- a/code/game/NPC_combat.cpp
++++ b/code/game/NPC_combat.cpp
+@@ -145,12 +145,20 @@ qboolean G_TeamEnemy( gentity_t *self )
+ 	return qfalse;
+ }
+ 
++extern cvar_t	*g_allyJediFullAI;
+ qboolean G_CheckSaberAllyAttackDelay( gentity_t *self, gentity_t *enemy )
+ {
+ 	if ( !self || !self->enemy )
+ 	{
+ 		return qfalse;
+ 	}
++	if ( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& self->NPC_type
++		&& !Q_stricmpn( self->NPC_type, "Ally_", 5 ) )
++	{//custom mod allies: no campaign-style "hold back" delay, fight like their enemy counterparts
++		return qfalse;
++	}
+ 	if ( self->NPC
+ 		&& self->client->leader == player
+ 		&& self->enemy
+diff --git a/code/game/NPC_spawn.cpp b/code/game/NPC_spawn.cpp
+index 7e3f820..9f9bfbd 100644
+--- a/code/game/NPC_spawn.cpp
++++ b/code/game/NPC_spawn.cpp
+@@ -345,12 +345,27 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
+ 		ent->NPC->scriptFlags |= SCF_NO_FORCE;//force powers don't work on him
+ 		ent->NPC->aiFlags |= NPCAI_BOSS_CHARACTER;
+ 	}
+-	if ( !Q_stricmp( "emperor", ent->NPC_type )
+-		|| !Q_stricmp( "cultist_grip", ent->NPC_type )
+-		|| !Q_stricmp( "cultist_drain", ent->NPC_type )
+-		|| !Q_stricmp( "cultist_lightning", ent->NPC_type ))
+-	{//FIXME: extern this into NPC.cfg?
+-		ent->NPC->scriptFlags |= SCF_DONT_FIRE;//so he uses only force powers
++	{
++		//The original game hardcodes SCF_DONT_FIRE by NPC name; "Ally_" copies must get the same treatment
++		const char *baseType = ent->NPC_type;
++		extern cvar_t *g_allyJediFullAI;
++		const qboolean allyFix = (qboolean)( g_allyJediFullAI && g_allyJediFullAI->integer );
++		if ( allyFix && !Q_stricmpn( baseType, "Ally_", 5 ) )
++		{
++			baseType += 5;
++		}
++		if ( !Q_stricmp( "emperor", baseType )
++			|| !Q_stricmp( "cultist_grip", baseType )
++			|| !Q_stricmp( "cultist_drain", baseType )
++			|| !Q_stricmp( "cultist_lightning", baseType )
++			|| ( allyFix
++				&& ent->client->playerTeam == TEAM_PLAYER
++				&& ent->client->NPC_class == CLASS_REBORN
++				&& ent->client->ps.weapon == WP_MELEE
++				&& Q_stricmp( "cultist_destroyer", baseType ) ) )
++		{//FIXME: extern this into NPC.cfg?
++			ent->NPC->scriptFlags |= SCF_DONT_FIRE;//so he uses only force powers
++		}
+ 	}
+ 	if (!Q_stricmp( "Rax", ent->NPC_type ) )
+ 	{
+diff --git a/code/game/g_main.cpp b/code/game/g_main.cpp
+index a349d4f..08220a2 100644
+--- a/code/game/g_main.cpp
++++ b/code/game/g_main.cpp
+@@ -194,6 +194,7 @@ cvar_t	*g_saberMoveSpeed;
+ cvar_t	*g_saberAnimSpeed;
+ cvar_t	*g_saberAutoAim;
+ cvar_t	*g_saberNewControlScheme;
++cvar_t	*g_allyJediFullAI;//TEAM_PLAYER force-only NPCs (WP_MELEE reborn/cultists) use the full Jedi combat AI
+ cvar_t	*g_debugSaberLock;
+ cvar_t	*g_saberLockRandomNess;
+ cvar_t	*g_debugMelee;
+@@ -668,6 +669,7 @@ void G_InitCvars( void ) {
+ 	g_saberAnimSpeed = gi.cvar( "g_saberAnimSpeed", "1", CVAR_CHEAT );//how fast saber animations run
+ 	g_saberAutoAim = gi.cvar( "g_saberAutoAim", "1", CVAR_CHEAT );//auto-aims at enemies when not moving or when just running forward
+ 	g_saberNewControlScheme = gi.cvar( "g_saberNewControlScheme", "0", CVAR_ARCHIVE );//use +forcefocus to pull off all the special moves
++	g_allyJediFullAI = gi.cvar( "g_allyJediFullAI", "1", CVAR_ARCHIVE );//1 = allied force-only NPCs use the full Jedi AI in combat (0 = original behavior)
+ 	g_debugSaberLock = gi.cvar( "g_debugSaberLock", "0", CVAR_CHEAT );//just for debugging/development, makes saberlocks happen all the time
+ 	g_saberLockRandomNess = gi.cvar( "g_saberLockRandomNess", "2", CVAR_ARCHIVE );//just for debugging/development, controls frequency of saberlocks
+ 	g_debugMelee = gi.cvar( "g_debugMelee", "0", CVAR_CHEAT );//just for debugging/development, test kicks and grabs
