@@ -1,5 +1,5 @@
 diff --git a/code/game/AI_Jedi.cpp b/code/game/AI_Jedi.cpp
-index 1c508c5..39d2486 100644
+index 1c508c5..d5077aa 100644
 --- a/code/game/AI_Jedi.cpp
 +++ b/code/game/AI_Jedi.cpp
 @@ -96,6 +96,7 @@ extern qboolean G_ClearLineOfSight(const vec3_t point1, const vec3_t point2, int
@@ -10,7 +10,7 @@ index 1c508c5..39d2486 100644
  extern int parryDebounce[];
  
  //Locals
-@@ -1247,8 +1248,29 @@ static void Jedi_CheckDecreaseSaberAnimLevel( void )
+@@ -1247,8 +1248,37 @@ static void Jedi_CheckDecreaseSaberAnimLevel( void )
  	}
  }
  
@@ -27,6 +27,14 @@ index 1c508c5..39d2486 100644
 +	return type;
 +}
 +
++static qboolean Jedi_IsDrainAlly( void )
++{//allied cultist_drain: drains much more eagerly than the original (which waits until it has lost 25% health)
++	return (qboolean)( g_allyJediFullAI
++		&& g_allyJediFullAI->integer
++		&& NPC->client->playerTeam == TEAM_PLAYER
++		&& !Q_stricmp( "cultist_drain", Jedi_BaseNPCType( NPC ) ) );
++}
++
  static qboolean Jedi_DecideKick( void )
  {
 +	if ( g_allyJediFullAI
@@ -40,7 +48,18 @@ index 1c508c5..39d2486 100644
  	if ( PM_InKnockDown( &NPC->client->ps ) )
  	{
  		return qfalse;
-@@ -1859,7 +1881,7 @@ static void Jedi_CombatDistance( int enemy_dist )
+@@ -1827,6 +1857,10 @@ static void Jedi_CombatDistance( int enemy_dist )
+ 				{
+ 					chanceScale = 5;
+ 				}
++				if ( Jedi_IsDrainAlly() && (chanceScale == 0 || chanceScale > 2) )
++				{//try force attacks more often
++					chanceScale = 2;
++				}
+ 				if ( chanceScale
+ 					&& (enemy_dist > Q_irand( 100, 200 ) || (NPCInfo->scriptFlags&SCF_DONT_FIRE) || (!Q_stricmp("Yoda",NPC->NPC_type)&&!Q_irand(0,3)) )
+ 					&& enemy_dist < 500
+@@ -1859,7 +1893,7 @@ static void Jedi_CombatDistance( int enemy_dist )
  							}
  						}
  						else if ( WP_ForcePowerUsable( NPC, FP_LIGHTNING, 0 )
@@ -49,16 +68,22 @@ index 1c508c5..39d2486 100644
  						{
  							ForceLightning( NPC );
  							if ( NPC->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_1 )
-@@ -1872,7 +1894,7 @@ static void Jedi_CombatDistance( int enemy_dist )
- 						else if ( NPC->health < NPC->max_health * 0.75f
- 							&& Q_irand( FORCE_LEVEL_0, NPC->client->ps.forcePowerLevel[FP_DRAIN] ) > FORCE_LEVEL_1
+@@ -1869,10 +1903,11 @@ static void Jedi_CombatDistance( int enemy_dist )
+ 							}
+ 							TIMER_Set( NPC, "attackDelay", NPC->client->ps.weaponTime );
+ 						}
+-						else if ( NPC->health < NPC->max_health * 0.75f
+-							&& Q_irand( FORCE_LEVEL_0, NPC->client->ps.forcePowerLevel[FP_DRAIN] ) > FORCE_LEVEL_1
++						else if ( ( Jedi_IsDrainAlly()
++								|| ( NPC->health < NPC->max_health * 0.75f
++									&& Q_irand( FORCE_LEVEL_0, NPC->client->ps.forcePowerLevel[FP_DRAIN] ) > FORCE_LEVEL_1 ) )
  							&& WP_ForcePowerUsable( NPC, FP_DRAIN, 0 )
 -							&& (((NPCInfo->scriptFlags&SCF_DONT_FIRE)&&Q_stricmp("cultist_drain",NPC->NPC_type)) || Q_irand( 0, 1 )) )
 +							&& (((NPCInfo->scriptFlags&SCF_DONT_FIRE)&&Q_stricmp("cultist_drain",Jedi_BaseNPCType(NPC))) || Q_irand( 0, 1 )) )
  						{
  							ForceDrain2( NPC );
  							NPC->client->ps.weaponTime = Q_irand( 1000, 3000+(g_spskill->integer*500) );
-@@ -6911,6 +6933,16 @@ static void Jedi_Attack( void )
+@@ -6911,6 +6946,16 @@ static void Jedi_Attack( void )
  		ucmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK|BUTTON_FORCE_FOCUS);
  	}
  
@@ -75,7 +100,7 @@ index 1c508c5..39d2486 100644
  	if ( (NPCInfo->scriptFlags&SCF_NO_ACROBATICS) )
  	{
  		ucmd.upmove = 0;
-@@ -7610,6 +7642,17 @@ void NPC_BSJedi_Default( void )
+@@ -7610,6 +7655,17 @@ void NPC_BSJedi_Default( void )
  
  	if( !NPC->enemy )
  	{//don't have an enemy, look for one
